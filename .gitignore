@@ -1,0 +1,41 @@
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# IDE and editor settings
+.vscode/
+.idea/
+*.code-workspace
+
+# Environment variables and local secrets
+.env
+.env.*
+!.env.example
+
+# Dataset and generated data files
+data/raw/**
+data/processed/**
+*.csv
+*.tsv
+*.parquet
+*.jsonl
+*.feather
+*.sqlite3
+
+# Generated reports and notebook state
+reports/**
+.ipynb_checkpoints/
+
+# OS clutter
+.DS_Store
+Thumbs.db
