@@ -8,6 +8,17 @@ from src.models import Article
 from src.preprocessing.text import chunk_text
 
 
+def join_article_chunks(chunks: list[tuple[int, str]], overlap: int = 120) -> str:
+    """Rebuild normalized article text from ordered overlapping word chunks."""
+    ordered = [text.split() for _, text in sorted(chunks, key=lambda item: item[0])]
+    if not ordered:
+        return ""
+    words = ordered[0]
+    for chunk_words in ordered[1:]:
+        words.extend(chunk_words[min(overlap, len(chunk_words)):])
+    return " ".join(words)
+
+
 def format_query_results(result: dict) -> list[dict]:
     """Convert Chroma's nested response into stable passage records."""
     if not result.get("ids") or not result["ids"]:
@@ -60,3 +71,30 @@ class ArticleStore:
             if metadata:
                 unique[metadata["article_id"]] = {"id": metadata["article_id"], **metadata}
         return list(unique.values())
+
+    def articles_with_text(self, overlap: int = 120) -> list[Article]:
+        """Reconstruct article records from existing chunks without writing to Chroma."""
+        result = self.collection.get(include=["documents", "metadatas"])
+        grouped: dict[str, dict] = {}
+        for document, metadata in zip(result.get("documents", []), result.get("metadatas", [])):
+            if not document or not metadata or not metadata.get("article_id"):
+                continue
+            article_id = metadata["article_id"]
+            record = grouped.setdefault(article_id, {"metadata": metadata, "chunks": []})
+            record["chunks"].append((int(metadata.get("chunk_index", 0)), document))
+
+        articles = []
+        for article_id, record in grouped.items():
+            metadata = record["metadata"]
+            text = join_article_chunks(record["chunks"], overlap=overlap)
+            if not text:
+                continue
+            articles.append(Article(
+                id=article_id,
+                title=metadata.get("title") or "Untitled article",
+                text=text,
+                url=metadata.get("url") or "",
+                published_date=metadata.get("published_date") or "",
+                source_type=metadata.get("source_type") or "pasted text",
+            ))
+        return articles

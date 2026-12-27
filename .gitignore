@@ -41,3 +41,19 @@ reports/**
 # OS clutter
 .DS_Store
 Thumbs.db
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python environments and caches
+.venv/
+venv/
+__pycache__/
+.pytest_cache/
+.DS_Store
+
+# Local databases and generated data
+data/chroma/
+data/processed/

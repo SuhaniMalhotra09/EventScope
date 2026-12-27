@@ -7,6 +7,7 @@ from src.clustering.events import cluster_articles
 from src.event_analysis.briefing import build_briefing
 from src.ingestion.articles import article_from_pdf, article_from_text
 from src.llm.client import LLMService
+from src.persistence.analyses import AnalysisRepository
 from src.retrieval.store import ArticleStore
 
 load_dotenv()
@@ -26,6 +27,7 @@ if "articles" not in st.session_state:
     st.session_state.articles = {}
 if "analyses" not in st.session_state:
     st.session_state.analyses = {}
+analysis_repository = AnalysisRepository()
 
 st.title("📰 EventScope")
 st.caption("News intelligence grounded in your source material")
@@ -36,11 +38,29 @@ except Exception as exc:
     store = None
     st.error(f"Vector store could not start: {exc}")
 
+indexed_article_metric = None
 if store:
     with st.sidebar:
         st.header("Workspace")
-        st.metric("Indexed articles", len(store.articles()))
+        indexed_article_metric = st.empty()
+        indexed_article_metric.metric("Indexed articles", len(store.articles()))
         st.caption("Article text and embeddings are stored locally in data/chroma.")
+
+    if not st.session_state.get("_indexed_articles_restored", False):
+        try:
+            persisted = analysis_repository.load()
+        except ValueError as exc:
+            persisted = {}
+            st.warning(f"Saved analyses could not be loaded; indexed article text is still available. Details: {exc}")
+        for indexed_article in store.articles_with_text():
+            saved_record = persisted.get(indexed_article.id)
+            if saved_record:
+                article, analysis = saved_record
+                st.session_state.articles[article.id] = article
+                st.session_state.analyses[article.id] = analysis
+            else:
+                st.session_state.articles.setdefault(indexed_article.id, indexed_article)
+        st.session_state._indexed_articles_restored = True
 
 home, ingest, events, ask = st.tabs(["Overview", "Add articles", "Event intelligence", "Ask the evidence"])
 
@@ -106,7 +126,10 @@ with ingest:
                         store.add_article(article)
                         if article.id not in st.session_state.analyses:
                             st.session_state.analyses[article.id] = llm.analyse(article)
+                        analysis_repository.save(article, st.session_state.analyses[article.id])
                         progress.progress((i + 1) / len(pending), text=f"Analysed {i + 1} of {len(pending)}")
+                    if indexed_article_metric is not None:
+                        indexed_article_metric.metric("Indexed articles", len(store.articles()))
                     st.success("Analysis complete. Open Event intelligence or Ask the evidence.")
                 except Exception as exc:
                     st.error(f"Analysis failed: {exc}")
@@ -115,7 +138,10 @@ with events:
     st.subheader("Event overview")
     analysed = [article for article in st.session_state.articles.values() if article.id in st.session_state.analyses]
     if not analysed:
-        st.caption("Analyse at least one article to see event intelligence.")
+        if st.session_state.articles:
+            st.info("Indexed articles were restored, but their earlier analyses were not saved. Open Add articles and select Analyse articles once to rebuild event intelligence.")
+        else:
+            st.caption("Analyse at least one article to see event intelligence.")
     else:
         try:
             encoder = store.encoder
