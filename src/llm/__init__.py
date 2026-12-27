@@ -1,0 +1,1 @@
+"""OpenAI structured generation."""

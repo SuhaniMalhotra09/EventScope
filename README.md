@@ -1,83 +1,112 @@
 # EventScope
 
-EventScope is a long-term project for temporal news intelligence and evidence tracking. It is intended to help collect news coverage over time, organize the evidence behind events and claims, and make changes in reporting easier to examine.
+EventScope is a temporal news intelligence and evidence tracking platform. This MVP lets a researcher collect article text, extract structured event information, search the indexed reporting, and ask questions with links back to supporting sources.
 
-The project is being developed in small, testable milestones. The first milestone is a simple news-ingestion pipeline using the GDELT DOC API. This repository is currently a project scaffold; it does not yet contain an application or a working ingestion pipeline.
+## Problem
 
-## Goals
+News coverage changes over time and often describes the same event using different language. It can be hard to compare reports, find the passages behind a claim, and distinguish a supported answer from an unsupported one. EventScope keeps source metadata with each passage and grounds question answering in retrieved article text.
 
-- Collect news article metadata from a documented source such as the GDELT DOC API.
-- Keep source records and processing steps organized so results can be traced back to their origin.
-- Prepare a modular foundation for text processing, event analysis, and evidence tracking.
-- Build toward an API and web interface only after the ingestion and data foundations are established.
-
-## Planned architecture
-
-The planned architecture separates responsibilities so each part can be developed and understood independently:
+## Architecture
 
 ```text
-GDELT DOC API
-      |
-      v
-src/ingestion       Fetch and normalize source records
-      |
-      v
-data/raw            Preserve fetched source data locally
-      |
-      v
-src/preprocessing   Clean and prepare text and metadata
-      |
-      v
-src/clustering      Group related coverage and events
-      |
-      v
-src/evaluation      Check data quality and analysis results
-      |
-      v
-PostgreSQL + pgvector (planned) -> FastAPI (planned) -> React (planned)
+Pasted text / text-based PDF
+            |
+            v
+src/ingestion + src/preprocessing
+  normalize metadata, clean text, split into chunks
+            |
+            +------> OpenAI API: article summary, event, entities, claims, developments
+            |
+            v
+Sentence Transformers -> ChromaDB (local persistent vector store)
+            |
+            v
+semantic retrieval -> OpenAI API -> answer + article ID citations
+            |
+            v
+        Streamlit dashboard
 ```
 
-This is a direction for future work, not a description of features that already exist. The current Python foundation is intended to use Python 3.11, Pandas, NumPy, and Requests. NLP tools (spaCy, scikit-learn, and later Sentence Transformers), PostgreSQL with pgvector, FastAPI, and React are planned for later milestones.
+## Technology
 
-## Repository layout
+- Python 3.11 and Streamlit
+- OpenAI API for structured extraction, summaries, briefings, and evidence-grounded answers
+- Sentence Transformers (`all-MiniLM-L6-v2` by default) for local embeddings
+- ChromaDB for local persistent vector storage
+- PyMuPDF for extracting text and title metadata from PDFs
+- Pydantic for validating article analysis and answer objects
+
+## Implemented features
+
+- Paste article text with title, URL, and publication date, or upload text-based PDFs.
+- Clean article text, split it into overlapping word chunks, and preserve source metadata on every chunk.
+- Avoid duplicate ingestion using a stable article ID based on the URL, or text when no URL is provided.
+- Extract summaries, event names, entities, claims, and developments as Pydantic-validated output.
+- Generate local sentence embeddings and persist them in ChromaDB.
+- Retrieve semantically relevant passages and ask the OpenAI model to answer from those passages.
+- Filter citations to retrieved passage IDs and mark responses insufficient when no valid source passage is cited. Citation membership does not independently prove that a passage supports a claim.
+- Group articles using a simple greedy embedding similarity method and generate consolidated briefings.
+- Keep focused tests for chunking, retrieval metadata, and source attribution.
+
+## Project layout
 
 ```text
-.
-├── data/
-│   ├── processed/    # Derived data created by future pipeline steps
-│   └── raw/          # Local source data; ignored by Git
-├── notebooks/        # Exploratory analysis notebooks
-├── reports/          # Generated reports; ignored by Git
-├── src/
-│   ├── clustering/   # Future event and coverage grouping
-│   ├── evaluation/   # Future quality checks and evaluation
-│   ├── ingestion/    # First milestone: GDELT API ingestion
-│   └── preprocessing/# Future text and metadata preparation
-├── tests/            # Automated checks as features are added
-├── .env              # Local configuration and secrets (not committed)
-├── .gitignore        # Files and local data Git should ignore
-└── requirements.txt  # Current Python dependencies
+app.py                   Streamlit dashboard
+src/ingestion/           Pasted article and PDF extraction
+src/preprocessing/       Text cleanup and chunking
+src/embeddings/          Lazy Sentence Transformers wrapper
+src/retrieval/           Chroma storage, search and citation checks
+src/llm/                 OpenAI structured output calls
+src/event_analysis/      Consolidated event briefing
+src/clustering/          Similarity-based article grouping
+src/models.py            Shared Pydantic models
+tests/                   Unit tests
+data/chroma/             Local persistent vector database (Git ignored)
 ```
 
-## Development milestones
+## Installation
 
-1. **Project initialization** — establish the repository layout, dependency list, and project documentation.
-2. **GDELT ingestion** — request records from the GDELT DOC API, handle API responses and errors, and save normalized results under `data/raw/`.
-3. **Data validation and preprocessing** — validate fields, remove or flag unusable records, and prepare text and timestamps for analysis.
-4. **Storage foundation** — define durable schemas and add PostgreSQL and pgvector when persistence and similarity search are needed.
-5. **NLP and temporal analysis** — add topic or event grouping, embeddings, and evaluation in focused modules.
-6. **Service and interface** — expose useful operations through FastAPI and build a React interface once the data workflow is stable.
-
-## Getting started
-
-Use the existing Python 3.11 virtual environment from the project root. To install the currently listed dependencies when you are ready:
+From the project root, activate the existing virtual environment and install dependencies:
 
 ```bash
+source .venv/bin/activate
 python -m pip install -r requirements.txt
 ```
 
-No packages are installed as part of initializing this project. Keep API settings and credentials in the local `.env` file; do not commit that file. Save downloaded or generated datasets under `data/`, which is excluded from Git.
+The first embedding operation may download the Sentence Transformers model from its configured model source. This MVP needs network access for that initial model download and for OpenAI API requests.
 
-## Current status
+## Setup
 
-The repository is initialized with a directory scaffold and dependency and Git-ignore configuration. The GDELT API client, data schema, tests, database, and user interface remain future work.
+Make a local environment file and add your OpenAI key:
+
+```bash
+cp .env.example .env
+```
+
+Edit `.env` and set `OPENAI_API_KEY`. You can also set `OPENAI_MODEL`, `EVENTSCOPE_DATA_DIR`, and `EVENTSCOPE_EMBEDDING_MODEL`. `.env` is excluded from Git. The app loads it on startup.
+
+## Run
+
+```bash
+source .venv/bin/activate
+streamlit run app.py
+```
+
+Open the local URL printed by Streamlit. Add articles under **Add articles**, press **Analyse articles**, then use **Event intelligence** or **Ask the evidence**. The vector database persists under `data/chroma/` by default.
+
+Run tests with:
+
+```bash
+python -m pytest
+```
+
+## Limitations and next improvements
+
+- PDF extraction requires selectable text; scanned PDFs need OCR.
+- The first embedding model load requires downloading model files. Later starts can use the local cache.
+- The app sends article text and retrieved passages to OpenAI. Do not submit material you are not allowed to share with that service.
+- Similarity clustering is a greedy MVP heuristic, not a robust event resolution system.
+- Publication date and URL are user supplied for pasted articles; PDF metadata may be missing or inaccurate.
+- The app stores vectors locally and has no authentication, multi-user access controls, or deletion UI.
+- Structured model output can still be incomplete or mistaken. Users should inspect the cited passages and original reporting.
+- Future work: better deduplication, OCR, date and entity normalization, adjustable retrieval thresholds, event timelines, stronger evaluation, and deployment hardening.

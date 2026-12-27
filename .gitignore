@@ -25,12 +25,14 @@ ENV/
 # Dataset and generated data files
 data/raw/**
 data/processed/**
+data/chroma/**
 *.csv
 *.tsv
 *.parquet
 *.jsonl
 *.feather
 *.sqlite3
+*.db
 
 # Generated reports and notebook state
 reports/**
